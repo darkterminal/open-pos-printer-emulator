@@ -7,6 +7,15 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-13
+
+### Fixed
+
+- Installer keeps running when piped into `bash` (`curl | bash`): git and container commands now read from `/dev/null` instead of consuming the remaining script from stdin.
+- Installer recreates web and reverb after generating `APP_KEY`, so container processes and `php artisan test` see the key instead of a stale empty value from `env_file`.
+- Installer explains the registry mirror workaround when a Kiri BuildKit builder fails to resolve base image metadata.
+- Troubleshooting guide covers the Docker/Kiri `172.17.0.0/16` bridge collision, the mirror probe, and the host-network builder workaround.
+
 ## [0.1.1] - 2026-12-13
 
 ### Fixed

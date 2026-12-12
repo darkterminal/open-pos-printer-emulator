@@ -61,3 +61,61 @@ If using [Docker Compose](https://docs.docker.com/compose/) or [Kiri](https://ru
 
 - `127.0.0.1` means "this same container/machine". From inside a container, it does not point to your host unless specially mapped.
 - For container-to-host access, use the runtime-appropriate host alias (often `host.docker.internal`) or attach services to the same network and use service names.
+
+## Build Fails Resolving Base Image Metadata
+
+Symptom: the stack fails before compiling anything, with lines like:
+
+```text
+ERROR [web internal] load metadata for docker.io/library/php:8.4-cli-alpine
+failed to resolve source metadata for docker.io/library/php:8.4-cli-alpine:
+  ... dial tcp 172.17.0.1:47391: i/o timeout
+```
+
+The image tags used by this project are plain public images, so this is the container engine's BuildKit builder, not the project. Kiri points its builder at a local registry mirror (default `172.17.0.1:47391`). If the builder container cannot reach that address, every metadata lookup times out.
+
+A common cause is running Docker and Kiri side by side when both use `172.17.0.0/16` for their bridge network. The builder container gets an address from Kiri's bridge, but the host route for that address can resolve to Docker's (possibly down) bridge, so replies never return:
+
+```bash
+ip route | grep 172.17
+# 172.17.0.0/16 dev docker0 ... linkdown
+# 172.17.0.0/16 dev kiri0 ...
+```
+
+Check which builder is current and whether the mirror answers from a container that uses host networking:
+
+```bash
+kiri buildx ls
+
+kiri run --rm --network host --entrypoint sh php:8.4-cli-alpine \
+  -c 'wget -T 5 -S -O /dev/null http://172.17.0.1:47391/v2/'
+```
+
+If the host-network probe connects (any HTTP status) but builds still time out, use a builder that skips the mirror and runs on the host network. `kiri compose` pins Kiri's own `kiri` builder, so pass the new builder explicitly with `BUILDX_BUILDER`; `--use` alone is not enough:
+
+```bash
+kiri buildx create --name local-hostnet --driver docker-container \
+  --driver-opt network=host
+
+BUILDX_BUILDER=local-hostnet make up
+```
+
+The same works for the installer:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/darkterminal/open-pos-printer-emulator/main/scripts/install.sh \
+  | BUILDX_BUILDER=local-hostnet bash
+```
+
+A builder created this way does not share cache with the default builder.
+
+To remove the underlying collision instead (requires root), stop Docker if you do not use it, or give its bridge a different subnet in `/etc/docker/daemon.json` and restart the daemon:
+
+```json
+{
+  "bip": "172.18.0.1/16",
+  "default-address-pools": [{ "base": "172.19.0.0/16", "size": 24 }]
+}
+```
+
+Docker Compose users can also create a host-network builder with `docker buildx create ... --use`, or correct the mirror entry in the engine configuration.

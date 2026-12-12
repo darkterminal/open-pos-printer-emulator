@@ -64,12 +64,12 @@ info "Using container engine: $ENGINE"
 
 if [ -d "$INSTALL_DIR/.git" ]; then
   info "Existing repository found at '$INSTALL_DIR', updating..."
-  git -C "$INSTALL_DIR" fetch --depth 1 origin "$BRANCH"
-  git -C "$INSTALL_DIR" checkout "$BRANCH"
-  git -C "$INSTALL_DIR" pull --ff-only origin "$BRANCH" || warn "Could not fast-forward; leaving current local state."
+  git -C "$INSTALL_DIR" fetch --depth 1 origin "$BRANCH" </dev/null
+  git -C "$INSTALL_DIR" checkout "$BRANCH" </dev/null
+  git -C "$INSTALL_DIR" pull --ff-only origin "$BRANCH" </dev/null || warn "Could not fast-forward; leaving current local state."
 else
   info "Cloning $REPO_URL ($BRANCH) into '$INSTALL_DIR'..."
-  git clone --depth 1 --branch "$BRANCH" "$REPO_URL" "$INSTALL_DIR"
+  git clone --depth 1 --branch "$BRANCH" "$REPO_URL" "$INSTALL_DIR" </dev/null
 fi
 
 cd "$INSTALL_DIR"
@@ -85,38 +85,61 @@ fi
 
 info "Building and starting the stack with $ENGINE (first run can take several minutes)..."
 # shellcheck disable=SC2086
-$COMPOSE up -d --build
+if ! $COMPOSE up -d --build </dev/null; then
+  err "The stack failed to build or start."
+  if [ "$ENGINE" = "kiri" ]; then
+    warn "If the log shows a registry mirror timeout (for example 172.17.0.1:47391), the engine's builder cannot reach its mirror."
+    warn "Create a host-network builder: kiri buildx create --name local-hostnet --driver docker-container --driver-opt network=host"
+    warn "Then re-run with BUILDX_BUILDER=local-hostnet in the environment."
+  fi
+  err "Troubleshooting: https://darkterminal.github.io/open-pos-printer-emulator/user-manual/troubleshooting/#build-fails-resolving-base-image-metadata"
+  exit 1
+fi
+
+wait_for_web() {
+  local ready=0
+  for _ in $(seq 1 150); do
+    # shellcheck disable=SC2086
+    if $COMPOSE exec -T web php artisan --version </dev/null >/dev/null 2>&1; then
+      ready=1
+      break
+    fi
+    sleep 2
+  done
+  [ "$ready" = "1" ]
+}
 
 info "Waiting for the web container to become ready..."
-WEB_READY=0
-for _ in $(seq 1 150); do
-  if $COMPOSE exec -T web php artisan --version >/dev/null 2>&1; then
-    WEB_READY=1
-    break
-  fi
-  sleep 2
-done
-[ "$WEB_READY" = "1" ] || die "The web container did not become ready. Inspect logs with: make logs ENGINE=$ENGINE"
+wait_for_web || die "The web container did not become ready. Inspect logs with: make logs ENGINE=$ENGINE"
 
 info "Installing PHP dependencies..."
 # shellcheck disable=SC2086
-$COMPOSE exec -T web composer install --no-interaction --prefer-dist --no-progress
+$COMPOSE exec -T web composer install --no-interaction --prefer-dist --no-progress </dev/null
 
+KEY_GENERATED=0
 if grep -q '^APP_KEY=base64:' apps/web/.env; then
   info "Application key already present; keeping it."
 else
   info "Generating application key..."
   # shellcheck disable=SC2086
-  $COMPOSE exec -T web php artisan key:generate --force --no-interaction
+  $COMPOSE exec -T web php artisan key:generate --force --no-interaction </dev/null
+  KEY_GENERATED=1
+fi
+
+if [ "$KEY_GENERATED" = "1" ]; then
+  info "Recreating web and reverb so they pick up the application key..."
+  # shellcheck disable=SC2086
+  $COMPOSE up -d --force-recreate web reverb </dev/null
+  wait_for_web || die "The web container did not become ready after applying the application key. Inspect logs with: make logs ENGINE=$ENGINE"
 fi
 
 info "Running migrations and seeders..."
 # shellcheck disable=SC2086
-$COMPOSE exec -T web php artisan migrate --seed --force --no-interaction
+$COMPOSE exec -T web php artisan migrate --seed --force --no-interaction </dev/null
 
 info "Building frontend assets..."
 # shellcheck disable=SC2086
-$COMPOSE exec -T web sh -lc 'if [ ! -d node_modules ] || [ -z "$(ls -A node_modules 2>/dev/null)" ]; then npm ci --no-audit --no-fund; fi; npm run build'
+$COMPOSE exec -T web sh -lc 'if [ ! -d node_modules ] || [ -z "$(ls -A node_modules 2>/dev/null)" ]; then npm ci --no-audit --no-fund; fi; npm run build' </dev/null
 
 info "Waiting for the web UI to respond..."
 UI_READY=0
@@ -142,7 +165,7 @@ done
 if [ "$SIDECAR_READY" = "1" ]; then
   info "Syncing listeners with the sidecar..."
   # shellcheck disable=SC2086
-  $COMPOSE exec -T web php artisan sidecar:sync-listeners >/dev/null || warn "Listener sync failed; the app retries this on startup and on schedule."
+  $COMPOSE exec -T web php artisan sidecar:sync-listeners </dev/null >/dev/null || warn "Listener sync failed; the app retries this on startup and on schedule."
 else
   warn "The sidecar is not healthy yet; listeners will sync once it is ready."
 fi
