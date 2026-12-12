@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+node_modules
+vendor
+public/build
+public/hot
+bootstrap/cache
+storage
+test-results
+playwright-report
+playwright/.cache
+.phpunit.result.cache

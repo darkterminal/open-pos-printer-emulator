@@ -53,7 +53,7 @@ Open POS Printer Emulator is a self-hosted open-source web application for testi
 
 ## Quick Install (Development)
 
-The fastest way to get started is the installer script. It clones the repo, prepares env files, starts the stack, installs dependencies, and runs migrations.
+The fastest way to get started is the installer script. It clones the repo, prepares env files, builds and starts the stack, installs PHP dependencies, runs migrations, and builds the frontend assets.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/darkterminal/open-pos-printer-emulator/main/scripts/install.sh | bash

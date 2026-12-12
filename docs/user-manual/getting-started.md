@@ -15,7 +15,7 @@ This page helps you get the emulator running on your machine. If you only want t
 curl -fsSL https://raw.githubusercontent.com/darkterminal/open-pos-printer-emulator/main/scripts/install.sh | bash
 ```
 
-The script clones the repo, prepares `.env` files, starts Kiri/Docker Compose, installs dependencies, generates app key, and runs migrations/seeders.
+The script clones the repo, prepares `.env` files, builds and starts Kiri/Docker Compose, installs PHP dependencies, generates the app key, runs migrations/seeders, and builds the frontend assets. The first run builds the container images, so it can take several minutes.
 
 Useful options:
 

@@ -10,7 +10,7 @@ set -euo pipefail
 #   OPPE_ENGINE   Container engine: kiri or docker (default: auto-detect, prefers kiri)
 #   OPPE_BRANCH   Git branch/tag to checkout (default: main)
 #   OPPE_REPO     Git repository URL (default: https://github.com/darkterminal/open-pos-printer-emulator.git)
-#   OPPE_NO_START Set to 1 to clone/prepare only, skip starting containers
+#   OPPE_NO_START Set to 1 to clone/prepare only, skip building and starting containers
 
 REPO_URL="${OPPE_REPO:-https://github.com/darkterminal/open-pos-printer-emulator.git}"
 BRANCH="${OPPE_BRANCH:-main}"
@@ -79,44 +79,93 @@ cd "$INSTALL_DIR"
 
 if [ "$NO_START" = "1" ]; then
   info "OPPE_NO_START=1 set; skipping container startup."
+  info "Next steps: cd '$INSTALL_DIR' && make up      (or: make up ENGINE=$ENGINE)"
   exit 0
 fi
 
-info "Starting stack with $ENGINE..."
+info "Building and starting the stack with $ENGINE (first run can take several minutes)..."
 # shellcheck disable=SC2086
 $COMPOSE up -d --build
 
-info "Installing web dependencies..."
-# shellcheck disable=SC2086
-$COMPOSE exec -T web composer install --no-interaction --prefer-dist
+info "Waiting for the web container to become ready..."
+WEB_READY=0
+for _ in $(seq 1 150); do
+  if $COMPOSE exec -T web php artisan --version >/dev/null 2>&1; then
+    WEB_READY=1
+    break
+  fi
+  sleep 2
+done
+[ "$WEB_READY" = "1" ] || die "The web container did not become ready. Inspect logs with: make logs ENGINE=$ENGINE"
 
-info "Generating app key if missing..."
+info "Installing PHP dependencies..."
 # shellcheck disable=SC2086
-$COMPOSE exec -T web php artisan key:generate --force --ansi || true
+$COMPOSE exec -T web composer install --no-interaction --prefer-dist --no-progress
+
+if grep -q '^APP_KEY=base64:' apps/web/.env; then
+  info "Application key already present; keeping it."
+else
+  info "Generating application key..."
+  # shellcheck disable=SC2086
+  $COMPOSE exec -T web php artisan key:generate --force --no-interaction
+fi
 
 info "Running migrations and seeders..."
 # shellcheck disable=SC2086
-$COMPOSE exec -T web php artisan migrate --seed --force --ansi
+$COMPOSE exec -T web php artisan migrate --seed --force --no-interaction
+
+info "Building frontend assets..."
+# shellcheck disable=SC2086
+$COMPOSE exec -T web sh -lc 'if [ ! -d node_modules ] || [ -z "$(ls -A node_modules 2>/dev/null)" ]; then npm ci --no-audit --no-fund; fi; npm run build'
+
+info "Waiting for the web UI to respond..."
+UI_READY=0
+for _ in $(seq 1 60); do
+  if curl -fsS -o /dev/null "http://localhost:8080/login"; then
+    UI_READY=1
+    break
+  fi
+  sleep 2
+done
+[ "$UI_READY" = "1" ] || warn "The web UI is not responding yet. Check logs with: make logs ENGINE=$ENGINE"
+
+info "Waiting for the sidecar to become healthy..."
+SIDECAR_READY=0
+for _ in $(seq 1 150); do
+  if curl -fsS -o /dev/null "http://localhost:3001/health"; then
+    SIDECAR_READY=1
+    break
+  fi
+  sleep 2
+done
+
+if [ "$SIDECAR_READY" = "1" ]; then
+  info "Syncing listeners with the sidecar..."
+  # shellcheck disable=SC2086
+  $COMPOSE exec -T web php artisan sidecar:sync-listeners >/dev/null || warn "Listener sync failed; the app retries this on startup and on schedule."
+else
+  warn "The sidecar is not healthy yet; listeners will sync once it is ready."
+fi
 
 bold "Installation complete"
-cat <<EOF
 
-Web UI:          http://localhost:8080
-Jobs:            http://localhost:8080/jobs
-Reverb:          ws://localhost:8081
-TCP listener:    localhost:9100
-Sidecar health:  http://localhost:3001/health
-
-Default local login:
-  Email:    admin@example.com
-  Password: password
-
-Quick test:
-  printf "\\x1B\\x40Hello ESC/POS\\n\\x1D\\x56\\x00" | nc 127.0.0.1 9100
-
-Useful commands (from $INSTALL_DIR):
-  make ps ENGINE=$ENGINE
-  make logs ENGINE=$ENGINE
-  make down ENGINE=$ENGINE
-
-EOF
+printf '%s\n' \
+  '' \
+  'Web UI:          http://localhost:8080' \
+  'Jobs:            http://localhost:8080/jobs' \
+  'Reverb:          ws://localhost:8081' \
+  'TCP listener:    localhost:9100' \
+  'Sidecar health:  http://localhost:3001/health' \
+  '' \
+  'Default local login:' \
+  '  Email:    admin@example.com' \
+  '  Password: password' \
+  '' \
+  'Quick test:' \
+  '  printf "\x1B\x40Hello ESC/POS\n\x1D\x56\x00" | nc 127.0.0.1 9100' \
+  '' \
+  "Useful commands (from $INSTALL_DIR):" \
+  "  make ps ENGINE=$ENGINE" \
+  "  make logs ENGINE=$ENGINE" \
+  "  make down ENGINE=$ENGINE" \
+  ''
