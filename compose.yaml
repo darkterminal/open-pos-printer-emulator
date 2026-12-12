@@ -1,3 +1,10 @@
+# Local development stack: builds the images from source and bind-mounts the
+# application directories for hot reload.
+#
+# To run published images instead of building, use compose.release.yaml:
+#   kiri compose -f compose.release.yaml up -d
+#
+# Related files (keep in sync): compose.release.yaml (published images).
 services:
   db:
     image: postgres:16-alpine
@@ -88,6 +95,9 @@ services:
     env_file:
       - ./apps/sidecar/.env
     environment:
+      # The published image defaults to production; the dev stack runs the
+      # TypeScript watcher from the mounted source tree instead.
+      NODE_ENV: development
       PORT: 3001
       TCP_HOST: 0.0.0.0
       TCP_PORT: 9100

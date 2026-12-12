@@ -1,0 +1,131 @@
+name: Images
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    name: Publish ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: web
+            context: ./apps/web
+            dockerfile: docker/web/Dockerfile
+          - name: sidecar
+            context: ./apps/sidecar
+            dockerfile: docker/sidecar/Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}-${{ matrix.name }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=tag
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=sha,format=short
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+          provenance: false
+
+  verify:
+    name: Verify installer pulls and runs
+    needs: publish
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install from published images
+        env:
+          OPPE_SOURCE: release
+          OPPE_IMAGE_TAG: main
+          OPPE_ENGINE: docker
+        run: ./scripts/install.sh
+
+      - name: Smoke test
+        working-directory: open-pos-printer-emulator
+        run: |
+          set -euo pipefail
+          curl -fsS http://localhost:8080/login >/dev/null
+          curl -fsS http://localhost:3001/health >/dev/null
+
+          printf '\x1B\x40Images smoke\n\x1D\x56\x00' | nc -q 1 127.0.0.1 9100
+
+          jobs=0
+          for _ in $(seq 1 30); do
+            jobs=$(docker compose -f compose.release.yaml exec -T web \
+              php artisan tinker --execute='echo \App\Models\PrintJob::count();' | tail -n 1 | tr -dc '0-9')
+            [ "${jobs:-0}" -ge 1 ] && break
+            sleep 1
+          done
+          echo "print jobs recorded: ${jobs:-0}"
+          [ "${jobs:-0}" -ge 1 ]
+
+      - name: Logs on failure
+        if: failure()
+        working-directory: open-pos-printer-emulator
+        run: docker compose -f compose.release.yaml logs --no-color > release-logs.txt
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-smoke-logs
+          path: open-pos-printer-emulator/release-logs.txt
+
+      - name: Shutdown
+        if: always()
+        working-directory: open-pos-printer-emulator
+        run: docker compose -f compose.release.yaml down -v

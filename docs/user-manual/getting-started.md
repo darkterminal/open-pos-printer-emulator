@@ -15,22 +15,56 @@ This page helps you get the emulator running on your machine. If you only want t
 curl -fsSL https://raw.githubusercontent.com/darkterminal/open-pos-printer-emulator/main/scripts/install.sh | bash
 ```
 
-The script clones the repo, prepares `.env` files, builds and starts Kiri/Docker Compose, installs PHP dependencies, generates the app key, runs migrations/seeders, and builds the frontend assets. The first run builds the container images, so it can take several minutes.
+By default the script pulls **published container images** from GitHub Container Registry (`OPPE_SOURCE=release`), so no local build is required. It clones the repo, prepares `.env` files, pulls the images, generates the app key, starts the stack, and runs migrations/seeders.
 
 Useful options:
 
 ```bash
-OPPE_ENGINE=docker OPPE_DIR=./open-pos-printer-emulator \
+# Use Docker and a specific release tag
+OPPE_ENGINE=docker OPPE_IMAGE_TAG=v0.1.2 \
+  curl -fsSL https://raw.githubusercontent.com/darkterminal/open-pos-printer-emulator/main/scripts/install.sh | bash
+
+# Build from source instead of pulling images
+OPPE_SOURCE=build \
   curl -fsSL https://raw.githubusercontent.com/darkterminal/open-pos-printer-emulator/main/scripts/install.sh | bash
 ```
 
-## Option B: Manual Setup
+> If pulling images fails with "denied" or "unauthorized", the GitHub package may still be private. Set the package visibility to **Public** in GitHub Packages, or authenticate once (`docker login ghcr.io` / `kiri login ghcr.io`). As a fallback, use `OPPE_SOURCE=build`.
+
+## Option B: Run Published Images (No Build)
 
 ## Requirements
 
 - **[Kiri](https://runkiri.com/)** (default) or **[Docker Compose](https://docs.docker.com/compose/)**
 - Ports available: `8080` (web), `8081` ([Reverb](https://reverb.laravel.com/)), `9100` (TCP listener), `3001` (sidecar), `5432` ([PostgreSQL](https://www.postgresql.org/))
 - `nc` (netcat) for the quick TCP smoke test (optional)
+
+```bash
+git clone https://github.com/darkterminal/open-pos-printer-emulator.git
+cd open-pos-printer-emulator
+cp apps/web/.env.example apps/web/.env
+cp apps/sidecar/.env.example apps/sidecar/.env
+```
+
+Generate an app key and write it into `apps/web/.env` before starting (the release stack has no source bind mount, so the key must be in the env file):
+
+```bash
+# Kiri (pulls the image if needed, then prints a key)
+KEY=$(kiri compose -f compose.release.yaml run --rm --no-deps web php -r 'echo "base64:".base64_encode(random_bytes(32));' | tail -n1)
+sed -i.bak "s|^APP_KEY=.*|APP_KEY=$KEY|" apps/web/.env && rm -f apps/web/.env.bak
+```
+
+Start the stack and run migrations:
+
+```bash
+make release               # or: make release ENGINE=docker
+kiri compose -f compose.release.yaml exec web php artisan migrate --seed --force
+# Docker: docker compose -f compose.release.yaml ...
+```
+
+Use `OPPE_IMAGE_TAG=vX.Y.Z make release` to pin a release. For the fully automated path, use the installer (Option A).
+
+## Option C: Build from Source
 
 ### 1. Prepare Environment Files
 

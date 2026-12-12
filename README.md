@@ -44,16 +44,17 @@ Open POS Printer Emulator is a self-hosted open-source web application for testi
 │   ├── web/                  # Laravel + Inertia React + shadcn/ui (Blade fallback)
 │   └── sidecar/              # Node.js TCP listener + ESC/POS parser
 ├── docker/                   # Container/runtime configuration
-├── .github/workflows/        # CI (lint/test) + E2E smoke workflow
+├── .github/workflows/        # CI (lint/test), E2E smoke, and image publishing
 ├── .internal/                # Internal planning docs (gitignored)
-├── compose.yaml              # Kiri Compose
+├── compose.yaml              # Kiri Compose (build from source)
+├── compose.release.yaml      # Published images (no build)
 ├── compose.ci.yaml           # CI override for Docker Compose E2E
 └── Makefile                  # Task wrapper
 ```
 
 ## Quick Install (Development)
 
-The fastest way to get started is the installer script. It clones the repo, prepares env files, builds and starts the stack, installs PHP dependencies, runs migrations, and builds the frontend assets.
+The installer clones the repo, prepares env files, **pulls the prebuilt container images** from GitHub Container Registry, starts the stack, runs migrations, and seeds the database. Nothing is compiled on your machine.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/darkterminal/open-pos-printer-emulator/main/scripts/install.sh | bash
@@ -71,13 +72,38 @@ curl -fsSL https://raw.githubusercontent.com/darkterminal/open-pos-printer-emula
 - `OPPE_ENGINE`: `kiri` or `docker` (default: auto-detect, prefers `kiri`)
 - `OPPE_DIR`: install directory (default: `./open-pos-printer-emulator`)
 - `OPPE_BRANCH`: branch/tag to checkout (default: `main`)
+- `OPPE_SOURCE`: `release` pulls published images, `build` compiles locally (default: `release`)
+- `OPPE_IMAGE_TAG`: image tag to pull (default: same as `OPPE_BRANCH`)
 - `OPPE_NO_START=1`: clone/prepare only, skip container startup
 
 > The installer is for **local development**. Review the script before running it if you prefer: [`scripts/install.sh`](scripts/install.sh).
 
+### Container Images
+
+Every push to `main` and every `v*` tag publishes multi-arch images to GitHub Container Registry:
+
+```bash
+docker pull ghcr.io/darkterminal/open-pos-printer-emulator-web:main
+docker pull ghcr.io/darkterminal/open-pos-printer-emulator-sidecar:main
+```
+
+Available tags: `main` (latest commit on main), `vX.Y.Z` and `X.Y.Z` (releases), `latest` (latest release), and `sha-<commit>`.
+
+Run the published stack without building anything (the installer automates this, including app key generation):
+
+```bash
+cp apps/web/.env.example apps/web/.env
+cp apps/sidecar/.env.example apps/sidecar/.env
+# set APP_KEY in apps/web/.env, then:
+make release                # kiri compose -f compose.release.yaml pull && up -d
+OPPE_IMAGE_TAG=v0.2.0 make release
+```
+
+If a pull is denied, the package is still private: open the package settings on GitHub and change its visibility to **Public**, or authenticate with `docker login ghcr.io`.
+
 ## Manual Quick Start
 
-Choose your container engine. Both [Kiri](https://runkiri.com/) and [Docker Compose](https://docs.docker.com/compose/) are supported.
+Choose your container engine. Both [Kiri](https://runkiri.com/) and [Docker Compose](https://docs.docker.com/compose/) are supported. This path builds the images from source, which is what contributors and anyone modifying the code wants.
 
 ```bash
 git clone https://github.com/darkterminal/open-pos-printer-emulator.git

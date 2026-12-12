@@ -1,4 +1,4 @@
-.PHONY: help up down build logs ps restart test lint fmt e2e sidecar-test web-test web-lint sidecar-lint shell-web shell-sidecar
+.PHONY: help up down build release logs ps restart test lint fmt e2e sidecar-test web-test web-lint sidecar-lint shell-web shell-sidecar
 
 # Container engine: kiri (default) or docker
 # Usage: make up ENGINE=docker
@@ -10,14 +10,22 @@ else
 endif
 
 help:
-	@echo "Targets: up down build logs ps restart test lint fmt shell-web shell-sidecar"
+	@echo "Targets: up down build release release-down logs ps restart test lint fmt shell-web shell-sidecar"
 	@echo "Engine:   ENGINE=kiri|docker (default: kiri). Example: make up ENGINE=docker"
+	@echo "Release:  make release pulls published images instead of building (OPPE_IMAGE_TAG=<tag>)"
 
 up:
 	$(COMPOSE) up -d --build
 
+release:
+	$(COMPOSE) -f compose.release.yaml pull
+	$(COMPOSE) -f compose.release.yaml up -d
+
 down:
 	$(COMPOSE) down
+
+release-down:
+	$(COMPOSE) -f compose.release.yaml down
 
 build:
 	$(COMPOSE) build

@@ -32,17 +32,30 @@ flowchart LR
 ```bash
 cp apps/web/.env.example apps/web/.env
 cp apps/sidecar/.env.example apps/sidecar/.env
+
+# Published images (no build)
+make release      # or: make release ENGINE=docker
+
+# Or build from source
 make up           # or: make up ENGINE=docker
+```
+
+For a source build, initialize the app after the containers are ready:
+
+```bash
 kiri compose exec web composer install
 kiri compose exec web php artisan key:generate
 kiri compose exec web php artisan migrate --seed
 ```
 
+Published images already contain compiled PHP/JS assets; they only need an app key (first run) and migrations.
+
 ## Make Targets
 
 | Target | Description |
 | --- | --- |
-| `make up` | Start stack (build) |
+| `make up` | Build from source and start the stack |
+| `make release` | Pull published images and start the stack |
 | `make down` | Stop stack |
 | `make logs` | Follow logs |
 | `make ps` | Show services |

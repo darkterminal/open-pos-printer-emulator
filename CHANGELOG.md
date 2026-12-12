@@ -7,6 +7,16 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ## [Unreleased]
 
+### Added
+
+- Published container images for `web` and `sidecar` to GitHub Container Registry (`ghcr.io/darkterminal/open-pos-printer-emulator-*`) via GitHub Actions, with multi-arch builds and a smoke-verified install path.
+- `compose.release.yaml` for running the published images without building from source.
+- Installer `OPPE_SOURCE=release` (default) to pull published images; falls back to a local build if the image pull is unavailable, and `OPPE_SOURCE=build` keeps the source-build path.
+
+### Changed
+
+- Web and sidecar container images now build frontend assets and compiled runtime artifacts during image build, so release installs do not need `composer install` or `npm run build` on the host.
+
 ## [0.1.2] - 2026-12-13
 
 ### Fixed

@@ -55,6 +55,18 @@ Configure `PRINT_JOBS_RETENTION_DAYS` in `apps/web/.env`.
 - Ports `8080/8081/9100/3001` free.
 - Check [Playwright](https://playwright.dev/) traces in `apps/web/test-results`.
 
+## Image Pull Denied (GHCR)
+
+Symptom: `make release` or the installer (`OPPE_SOURCE=release`) fails with `denied`, `unauthorized`, or `not found` while pulling `ghcr.io/darkterminal/open-pos-printer-emulator-*`.
+
+Cause: a newly published GitHub Container Registry package can default to **private**. Private packages cannot be pulled anonymously.
+
+Fix (pick one):
+
+- Make the package public: GitHub → repository (or user) → **Packages** → select the package → **Package settings** → **Change visibility** → Public. Do this once per package (`open-pos-printer-emulator-web` and `open-pos-printer-emulator-sidecar`).
+- Authenticate: `docker login ghcr.io` (or `kiri login ghcr.io`) with a token that can read packages, then retry.
+- Skip pulling entirely: `OPPE_SOURCE=build` (installer) or `make up` (build from source).
+
 ## Docker/Kiri Networking Confusion
 
 If using [Docker Compose](https://docs.docker.com/compose/) or [Kiri](https://runkiri.com/), remember container networking differs from host networking.
