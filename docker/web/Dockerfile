@@ -59,7 +59,7 @@ RUN apk add --no-cache \
     unzip \
     zip \
     $PHPIZE_DEPS \
-  && docker-php-ext-install -j"$(nproc)" bcmath intl mbstring pcntl pdo pdo_pgsql pdo_sqlite zip \
+  && docker-php-ext-install -j"$(nproc)" bcmath intl mbstring pcntl pdo pdo_pgsql zip \
   && apk del $PHPIZE_DEPS
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer

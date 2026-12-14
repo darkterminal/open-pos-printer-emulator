@@ -7,6 +7,8 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-14
+
 ### Added
 
 - Published container images for `web` and `sidecar` to GitHub Container Registry (`ghcr.io/darkterminal/open-pos-printer-emulator-*`) via GitHub Actions, with multi-arch builds and a smoke-verified install path.
@@ -16,6 +18,12 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 ### Changed
 
 - Web and sidecar container images now build frontend assets and compiled runtime artifacts during image build, so release installs do not need `composer install` or `npm run build` on the host.
+
+### Fixed
+
+- Receipt preview estimates paper width from dots and content so 80mm receipts no longer wrap in a narrow fixed layout.
+- Web image build no longer installs unused `pdo_sqlite` and uses a valid `docker-php-ext-install` command.
+- Sidecar image starts the compiled entry at `dist/src/index.js`.
 
 ## [0.1.2] - 2026-12-13
 

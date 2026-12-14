@@ -48,10 +48,33 @@ function RasterCanvas({ raster }: { raster: Raster }) {
     return <canvas ref={ref} className="block h-auto max-w-full" style={{ imageRendering: 'pixelated' }} />;
 }
 
+function estimatePaperWidth(widthDots: number, lines: RenderLine[]): number {
+    const dotBased = Math.round(widthDots * (2 / 3));
+
+    const maxChars = lines.reduce((max, line) => {
+        const textLen = (line.text ?? '').length;
+        const segmentLen = (line.segments ?? []).reduce((sum, seg) => sum + (seg.text ?? '').length, 0);
+        return Math.max(max, textLen, segmentLen);
+    }, 0);
+
+    const dividerLen = lines.reduce((max, line) => {
+        const text = (line.text ?? '').trim();
+        return /^-+$/.test(text) ? Math.max(max, text.length) : max;
+    }, 0);
+
+    // Divider is the most reliable template-width signal; fall back to content chars.
+    const canonicalChars = dividerLen > 0 ? dividerLen : maxChars;
+    // Heuristic: receipt font is ~13px monospace (~7.8px per char) + horizontal padding.
+    const charBased = canonicalChars > 0 ? Math.round(canonicalChars * 7.8 + 40) : 0;
+
+    const preferred = charBased > 0 ? Math.max(charBased, dotBased) : dotBased;
+    return Math.min(520, Math.max(280, preferred));
+}
+
 export function ReceiptPreview({ job }: { job: ReceiptPreviewJob }) {
     const lines = job.render_model?.lines ?? [];
     const widthDots = job.render_model?.width_dots ?? 576;
-    const paperWidth = widthDots <= 384 ? 302 : 384;
+    const paperWidth = estimatePaperWidth(widthDots, lines);
     const actions = job.render_model?.actions ?? [];
 
     return (
