@@ -7,6 +7,16 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-15
+
+### Added
+
+- Vite HMR service in the Docker Compose development stack for frontend hot reload.
+
+### Fixed
+
+- Receipt preview now prefers the divider width over profile dot width, so 40-column receipts no longer render too wide on wide-dot printer profiles.
+
 ## [0.1.3] - 2026-12-14
 
 ### Added
