@@ -67,7 +67,10 @@ function estimatePaperWidth(widthDots: number, lines: RenderLine[]): number {
     // Heuristic: receipt font is ~13px monospace (~7.8px per char) + horizontal padding.
     const charBased = canonicalChars > 0 ? Math.round(canonicalChars * 7.8 + 40) : 0;
 
-    const preferred = charBased > 0 ? Math.max(charBased, dotBased) : dotBased;
+    // Divider means the template width is known; trust it over profile dots.
+    // Without a divider, prefer the larger signal to avoid clipping wide content.
+    const preferred =
+        dividerLen > 0 ? charBased : charBased > 0 ? Math.max(charBased, dotBased) : dotBased;
     return Math.min(520, Math.max(280, preferred));
 }
 
